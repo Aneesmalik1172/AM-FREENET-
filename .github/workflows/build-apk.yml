@@ -147,7 +147,31 @@ jobs:
           echo "Confirmed temporary ./debug.keystore exists."
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace --no-daemon 2>&1 | tee "${RUNNER_TEMP:-/tmp}/gradle-build.log"
+
+      - name: Print build failure details
+        if: failure()
+        shell: bash
+        run: |
+          LOG_FILE="${RUNNER_TEMP:-/tmp}/gradle-build.log"
+          if [ -f "$LOG_FILE" ]; then
+            echo "=== Failure Summary ==="
+            grep -nE "FAILURE:|What went wrong:|Execution failed for task|Caused by:|^e: " "$LOG_FILE" | head -n 30 || true
+            SUMMARY_ERR="$(grep -m 1 -E "Execution failed for task|Caused by:|^e: " "$LOG_FILE" || true)"
+            if [ -n "$SUMMARY_ERR" ]; then
+              echo "::error::$SUMMARY_ERR"
+            fi
+            {
+              echo "### Gradle Build Failure Details"
+              echo '```text'
+              awk '/\* What went wrong:/{flag=1} /\* Try:/{flag=0} flag' "$LOG_FILE" | head -n 40
+              grep -E "Caused by:|^e: " "$LOG_FILE" | head -n 20 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Verify debug APK
         shell: bash
